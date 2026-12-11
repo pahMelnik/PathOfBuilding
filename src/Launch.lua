@@ -221,7 +221,7 @@ function launch:OnSubError(id, errMsg)
 	if self.subScripts[id].type == "UPDATE" then
 		self:ShowErrMsg("In update thread: %s", errMsg)
 		self.updateCheckRunning = false
-	elseif self.subScripts[id].type == "DOWNLOAD" then
+	elseif self.subScripts[id].callback then
 		local errMsg = PCall(self.subScripts[id].callback, nil, errMsg)
 		if errMsg then
 			self:ShowErrMsg("In download callback: %s", errMsg)
@@ -286,6 +286,8 @@ function launch:DownloadPage(url, callback, params)
 		easy:setopt(curl.OPT_USERAGENT, "Path of Building/]]..self.versionNumber..[[")
 		easy:setopt(curl.OPT_ACCEPT_ENCODING, "")
 		easy:setopt(curl.OPT_FOLLOWLOCATION, 1)
+		easy:setopt(curl.OPT_NOSIGNAL, true)
+		easy:setopt(curl.OPT_TIMEOUT, 60)
 		if requestBody then
 			easy:setopt(curl.OPT_POST, true)
 			easy:setopt(curl.OPT_POSTFIELDS, requestBody)
@@ -322,7 +324,7 @@ function launch:DownloadPage(url, callback, params)
 		ConPrintf("Download complete. Status: %s", errMsg or "OK")
 		return responseBody, errMsg, responseHeader
 	]]
-	local id = LaunchSubScript(script, "", "ConPrintf", url, params.header, params.body, self.connectionProtocol, self.proxyURL, self.noSSL or false)
+	local id, errMsg = LaunchSubScript(script, "", "ConPrintf", url, params.header, params.body, self.connectionProtocol, self.proxyURL, self.noSSL or false)
 	if id then
 		self.subScripts[id] = {
 			type = "DOWNLOAD",
@@ -330,6 +332,8 @@ function launch:DownloadPage(url, callback, params)
 				callback({header=responseHeader, body=responseBody}, errMsg)
 			end
 		}
+	elseif errMsg then
+		callback(nil, errMsg)
 	end
 end
 function launch:ApplyUpdate(mode)

@@ -50,8 +50,7 @@ local function addOAuthControls(self)
 		elseif not self.isAuthorized() and self.oauthTimer then
 			local timeLeft = m_max(0, (self.oauthTimer + 60) - os.time())
 			if timeLeft < 1 then
-				self.oauthTimer = nil
-				return colorCodes.WARNING .. "Not authenticated"
+				return "Logging in..."
 			end
 			return string.format("Logging in... (%d) - URL copied to clipboard", timeLeft) .. (self.oauthErrCode or "")
 			-- user is spam changing realms and is rate limited
@@ -163,6 +162,8 @@ local function addOAuthControls(self)
 
 	self.controls.authenticateButton = new("ButtonControl"):ButtonControl({ "TOPLEFT", self.controls.characterImportAnchor, "TOPLEFT" },
 		{ 0, 0, 200, 16 }, "^7Authorize with Path of Exile", function()
+			self.oauthErrCode = nil
+			self.oauthTimer = os.time()
 			main.api:FetchAuthToken(function(errCode)
 				if errCode then
 					self.oauthErrCode = errCode
@@ -176,10 +177,12 @@ local function addOAuthControls(self)
 					fetchCharacters()
 				end
 			end)
-			self.oauthTimer = os.time()
 		end)
 	self.controls.authenticateButton.shown = function()
 		return self.usingOauth and not self.isAuthorized()
+	end
+	self.controls.authenticateButton.enabled = function()
+		return not self.oauthTimer
 	end
 
 	-- Stage: select realm, league, character, and import data
@@ -539,21 +542,26 @@ function ImportTabClass:ImportTab(build)
 	self.controls.exportFrom:SelByValue(self.exportWebsiteSelected or main.lastExportWebsite or "Pastebin", "id")
 	self.controls.generateCodeByLink = new("ButtonControl"):ButtonControl({ "LEFT", self.controls.exportFrom, "RIGHT" }, { 8, 0, 100, 20 }, "Share", function()
 		local exportWebsite = exportWebsitesList[self.controls.exportFrom.selIndex]
-		local subScriptId = buildSites.UploadBuild(self.controls.generateCodeOut.buf, exportWebsite)
+		local buildCode = self.controls.generateCodeOut.buf
+		local subScriptId, launchErr = buildSites.UploadBuild(buildCode, exportWebsite)
 		if subScriptId then
-			self.controls.generateCodeOut:SetText("")
 			self.controls.generateCodeByLink.label = "Creating link..."
 			launch:RegisterSubScript(subScriptId, function(pasteLink, errMsg)
 				self.controls.generateCodeByLink.label = "Share"
 				if errMsg then
 					main:OpenMessagePopup(exportWebsite.id, "Error creating link:\n"..errMsg)
-				else
+				elseif self.controls.generateCodeOut.buf == buildCode then
 					self.controls.generateCodeOut:SetText(exportWebsite.codeOut..pasteLink)
 				end
 			end)
+		else
+			main:OpenMessagePopup(exportWebsite.id, "Error creating link:\n"..(launchErr or "Could not start upload"))
 		end
 	end)
 	self.controls.generateCodeByLink.enabled = function()
+		if self.controls.generateCodeByLink.label ~= "Share" then
+			return false
+		end
 		for _, exportSite in ipairs(exportWebsitesList) do
 			if #self.controls.generateCodeOut.buf > 0 and self.controls.generateCodeOut.buf:match(exportSite.matchURL) then
 				return false
