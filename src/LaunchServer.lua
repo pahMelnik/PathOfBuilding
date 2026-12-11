@@ -28,9 +28,6 @@ ConPrintf("Redirect URI: %s", redirect_uri)
 url = url .. string.format("&redirect_uri=%s", redirect_uri)
 
 local commonResponse = [[
-HTTP/1.1 200 OK
-Content-Type: text/html
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -107,8 +104,8 @@ local commonResponseEnd = [[
 </html>
 ]]
 
-ConPrintf("Authorization URL copied to clipboard: %s", url)
 Copy(url)
+ConPrintf("Authorization URL copied to clipboard")
 OpenURL(url)
 
 --- Handle an incoming socket connection, to complete an OAuth redirect.
@@ -129,7 +126,7 @@ function handleConnection(client, attempt)
 		ConPrintf("Attempt %d to handle incoming connection failed: %s", attempt, err)
 	elseif request then
 		local response
-		local _, _, method, path, version = request:find("^(%S+)%s(%S+)%s(%S+)")
+		local method, path = request:match("^(%S+)%s(%S+)%s%S+")
 		if method ~= "GET" then
 			ConPrintf(
 				"Attempt %d to handle incoming connection received an invalid HTTP request: non-GET method %s",
@@ -154,12 +151,14 @@ function handleConnection(client, attempt)
 			]] .. commonResponseEnd
 			code = queryParams["code"]
 			state = queryParams["state"]
-		else
+		elseif queryParams["error"] then
 			response = commonResponse .. [[
 			<h1>PoB - Authentication Failed</h1>
 			<p>❌ Authentication failed. Please try again.</p>
-			<code>]] .. queryParams["error"] .. ": " .. queryParams["error_description"] .. [[</code>
 			]] .. commonResponseEnd
+		else
+			client:send("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")
+			return true
 		end
 
 		shouldRetry = false
@@ -167,9 +166,10 @@ function handleConnection(client, attempt)
 			ConPrintf("Attempt %d to handle incoming connection received a valid HTTP request", attempt)
 		end
 
-		-- Send HTTP Response
-		--ConPrintf("Sending response: %s", response)
-		client:send(response)
+		client:send(string.format(
+			"HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s",
+			#response, response
+		))
 	end
 
 	return shouldRetry, code, state

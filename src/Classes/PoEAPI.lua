@@ -108,8 +108,12 @@ function PoEAPIClass:FetchAuthToken(callback)
 		, code_challenge
 	)
 
-	local server = io.open("LaunchServer.lua", "r")
-	local id = LaunchSubScript(server:read("*a"), "", "ConPrintf,OpenURL,Copy", authUrl)
+	local server, errMsg = io.open("LaunchServer.lua", "r")
+	if not server then
+		callback(errMsg)
+		return
+	end
+	local id, launchErr = LaunchSubScript(server:read("*a"), "", "ConPrintf,OpenURL,Copy", authUrl)
 	server:close()
 	if id then
 		launch.subScripts[id] = {
@@ -140,6 +144,11 @@ function PoEAPIClass:FetchAuthToken(callback)
 						return
 					end
 					local responseLua = dkjson.decode(response.body)
+					if type(responseLua) ~= "table" or type(responseLua.access_token) ~= "string"
+						or type(responseLua.refresh_token) ~= "string" or type(responseLua.expires_in) ~= "number" then
+						callback("Malformed OAuth token response")
+						return
+					end
 					self.authToken = responseLua.access_token
 					self.refreshToken = responseLua.refresh_token
 					self.tokenExpiry = os.time() + responseLua.expires_in
@@ -150,6 +159,8 @@ function PoEAPIClass:FetchAuthToken(callback)
 				end, { body = formText })
 			end
 		}
+	else
+		callback(launchErr or "Could not start the OAuth callback server")
 	end
 end
 

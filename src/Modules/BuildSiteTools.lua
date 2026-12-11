@@ -45,9 +45,8 @@ buildSites.websiteList = {
 --- @param websiteInfo table Contains the postUrl, any postParams, and a prefix to add to the response
 --- @param buildCode string The build code that will be uploaded
 function buildSites.UploadBuild(buildCode, websiteInfo)
-	local response
 	if websiteInfo then
-		response = LaunchSubScript([[
+		return LaunchSubScript([[
 			local code, connectionProtocol, proxyURL = ...
 			local curl = require("lcurl.safe")
 			local page = ""
@@ -58,6 +57,8 @@ function buildSites.UploadBuild(buildCode, websiteInfo)
 			easy:setopt(curl.OPT_POSTFIELDS, ']]..websiteInfo.postFields..[['..code)
 			easy:setopt(curl.OPT_ACCEPT_ENCODING, "")
 			easy:setopt(curl.OPT_FOLLOWLOCATION, 1)
+			easy:setopt(curl.OPT_NOSIGNAL, true)
+			easy:setopt(curl.OPT_TIMEOUT, 60)
 			if connectionProtocol then
 				easy:setopt(curl.OPT_IPRESOLVE, connectionProtocol)
 			end
@@ -68,17 +69,19 @@ function buildSites.UploadBuild(buildCode, websiteInfo)
 				page = page..data
 				return true
 			end)
-			easy:perform()
+			local _, err = easy:perform()
 			local res = easy:getinfo_response_code()
 			easy:close()
-			if (res == 200) then
-				return page
-			else
-				return nil, page
+			if err then
+				return nil, err:msg()
+			elseif res ~= 200 then
+				return nil, page ~= "" and page or ("Response code: " .. res)
+			elseif not page:match("%S") then
+				return nil, "No link returned"
 			end
+			return page:match("^%s*(.-)%s*$")
 		]], "", "", buildCode, launch.connectionProtocol, launch.proxyURL)
 	end
-	return response
 end
 
 --- Downloads a PoB build code from a website
